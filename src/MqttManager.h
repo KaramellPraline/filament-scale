@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include <ArduinoJson.h>
 #include <PubSubClient.h>
 #include <WiFi.h>
 #include "config.h"
@@ -43,7 +44,8 @@ public:
     
 private:
     WiFiClient _wifiClient;
-    PubSubClient _mqttClient;
+    mutable PubSubClient _mqttClient;
+    String _user, _pass;
     
     String _baseTopic;
     String _stateTopic;

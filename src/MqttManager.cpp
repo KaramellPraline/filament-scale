@@ -1,5 +1,6 @@
 #include "MqttManager.h"
 #include <ArduinoJson.h>
+#include "secrets.h"
 
 MqttManager::MqttManager() 
     : _baseTopic(MQTT_BASE_TOPIC)
@@ -15,7 +16,8 @@ MqttManager::~MqttManager() {
 
 bool MqttManager::begin(const char* server, uint16_t port, 
                         const char* user, const char* pass) {
-    // MQTT-Client konfigurieren
+    _user = user ? user : "";
+    _pass = pass ? pass : "";
     _mqttClient.setClient(_wifiClient);
     _mqttClient.setServer(server, port);
     _mqttClient.setCallback([this](char* topic, byte* payload, unsigned int length) {
@@ -75,18 +77,14 @@ bool MqttManager::connectMQTT() {
         return true;
     }
     
-    // LWT setzen
-    if (_statusTopic.length() > 0) {
-        _mqttClient.setWill(_statusTopic.c_str(), "offline", true);
-    }
-    
     Serial.println("[MqttManager] Verbinde mit MQTT...");
     
     // Verbindung mit Credentials versuchen
     bool connected = false;
     
-    // TODO: User/Pass aus Secrets.h holen
-    if (_mqttClient.connect("esp32-client")) {
+    const char* user = _user.length() ? _user.c_str() : nullptr;
+    const char* pass = _user.length() ? _pass.c_str() : nullptr;
+    if (_mqttClient.connect(DEVICE_ID, user, pass, _statusTopic.c_str(), 0, true, "offline")) {
         connected = true;
     }
     
@@ -119,7 +117,8 @@ void MqttManager::disconnectMQTT() {
 }
 
 void MqttManager::setWill(const char* topic, const char* payload, bool retained) {
-    _mqttClient.setWill(topic, payload, retained);
+    // PubSubClient setzt das LWT nur in connect(); Status-Topic wird dort verwendet
+    (void)topic; (void)payload; (void)retained;
 }
 
 bool MqttManager::publishState(const WeightData& weight, const SpoolInfo& spool) {
@@ -177,11 +176,11 @@ bool MqttManager::publishDiscovery() {
     // Home Assistant Discovery für Sensoren
     // Beispiel: Gewicht (Brutto)
     {
-        String discovery_topic = String(MQTT_DISCOVERY_PREFIX) "/sensor/" DEVICE_ID "/weight_gross/config";
+        String discovery_topic = String(MQTT_DISCOVERY_PREFIX "/sensor/" DEVICE_ID "/weight_gross/config");
         
         JsonDocument doc;
         doc["name"] = "Filament Weight (Gross)";
-        doc["unique_id"] = String(DEVICE_ID) "_weight_gross";
+        doc["unique_id"] = String(DEVICE_ID "_weight_gross");
         doc["state_topic"] = _stateTopic;
         doc["value_template"] = "{{ value_json.weight_gross_g }}";
         doc["unit_of_measurement"] = "g";
@@ -197,11 +196,11 @@ bool MqttManager::publishDiscovery() {
     
     // Beispiel: Filament-Typ (Sensor)
     {
-        String discovery_topic = String(MQTT_DISCOVERY_PREFIX) "/sensor/" DEVICE_ID "/filament_type/config";
+        String discovery_topic = String(MQTT_DISCOVERY_PREFIX "/sensor/" DEVICE_ID "/filament_type/config");
         
         JsonDocument doc;
         doc["name"] = "Filament Type";
-        doc["unique_id"] = String(DEVICE_ID) "_filament_type";
+        doc["unique_id"] = String(DEVICE_ID "_filament_type");
         doc["state_topic"] = _stateTopic;
         doc["value_template"] = "{{ value_json.filament_type }}";
         doc["icon"] = "mdi:palette";
