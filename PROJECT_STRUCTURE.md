@@ -5,11 +5,17 @@ filament-scale/
 ├── include/
 │   ├── config.h              # System-Konfiguration
 │   ├── pins.h                # Pin-Belegung
+│   ├── web_ui.h              # Web-Oberfläche (HTML in PROGMEM)
 │   └── secrets.h.example     # Secrets Template
+├── docs/
+│   ├── TAG_FORMAT.md         # Tag-Layout CFS1
+│   └── TAG_FORMAT_RESEARCH.md # Recherche zum Original-Format
 ├── src/
 │   ├── main.cpp              # Hauptprogramm & State-Machine
 │   ├── ScaleManager.h/cpp    # Wägelogik
 │   ├── NfcManager.h          # NFC Interface (abstrakt)
+│   ├── Pn532Manager.h/cpp    # PN532-Treiber (I2C, MIFARE Classic)
+│   ├── WebUi.h/cpp           # Web-Server + HTTP-API (Tag-Editor)
 │   ├── CrealityCfsParser.h/cpp # NFC Tag Parsing
 │   └── MqttManager.h/cpp     # MQTT & WiFi
 ├── test/
@@ -101,19 +107,9 @@ adafruit/Adafruit NeoPixel@^1.12.0 # WS2812B LED
 
 ## Extension Points
 
-### NFC-Manager Implementieren
+### Weiteren NFC-Reader (z. B. RC522) ergänzen
 
-```cpp
-// src/PN532Manager.h
-class PN532Manager : public NfcManager {
-    // Implementierung für PN532
-};
-
-// src/RC522Manager.h  
-class RC522Manager : public NfcManager {
-    // Implementierung für RC522
-};
-```
+Neue Klasse von `NfcManager` ableiten (siehe `Pn532Manager`) und in `main.cpp`/`WebUi` einsetzen.
 
 ### Custom Parser
 

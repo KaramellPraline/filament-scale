@@ -1,5 +1,4 @@
 #include "CrealityCfsParser.h"
-#include <ArduinoJson.h>
 #include <cstring>
 #include <cstdio>
 
@@ -51,24 +50,40 @@ bool CrealityCfsParser::parseTag(const std::vector<uint8_t>& uid,
     return true;
 }
 
+// Layout (ab Block 4 = Offset 64 im 1K-Dump):
+//  Block 4: "CFS1" + Filament-Typ (12 Byte, ASCII, 0-aufgefüllt)
+//  Block 5: Farbe RGB (3) + Leergewicht g (uint16 BE) + 11 Byte reserviert
+//  Block 6: Hersteller (16 Byte, ASCII, 0-aufgefüllt)
+static const size_t OFF = CrealityCfsParser::TAG_FIRST_BLOCK * 16;
+
 bool CrealityCfsParser::isCrealityCfsFormat(const std::vector<uint8_t>& data) {
-    // TODO: Echtes Creality CFS Format analysieren
-    // Für jetzt: Prüfe auf Mindestgröße und bekannte Marker
-    if (data.size() < 16) {
-        return false;
-    }
-    
-    // Suche nach "CFS" oder anderen Markern
-    // Diese Logik muss später an das echte Format angepasst werden
-    return false; // vorerst: alles als unbekannt behandeln
+    return data.size() >= OFF + 48 && memcmp(&data[OFF], "CFS1", 4) == 0;
 }
 
 bool CrealityCfsParser::parseCrealityCfs(const std::vector<uint8_t>& data, SpoolInfo& info) {
-    // TODO: Echtes Parsing einbauen wenn Format bekannt
-    // Für jetzt: Fallback auf unbekannten Typ
-    info.filament_type = "unknown";
+    String type, vendor, color;
+    extractString(data, OFF + 4, 12, type);
+    extractColorHex(data, OFF + 16, color);
+    extractString(data, OFF + 32, 16, vendor);
+    info.filament_type = type.length() ? type : String("unknown");
+    info.color_hex = color;
+    info.vendor = vendor.length() ? vendor : String("unknown");
+    info.spool_empty_g = (data[OFF + 19] << 8) | data[OFF + 20];
     info.valid = true;
-    return false;
+    return true;
+}
+
+bool CrealityCfsParser::encodeTag(const SpoolInfo& info, uint8_t out[48]) {
+    memset(out, 0, 48);
+    memcpy(out, "CFS1", 4);
+    strncpy((char*)out + 4, info.filament_type.c_str(), 12);
+    if (info.color_hex.length() != 7 || info.color_hex[0] != '#') return false;
+    unsigned rgb = strtoul(info.color_hex.c_str() + 1, nullptr, 16);
+    out[16] = rgb >> 16; out[17] = rgb >> 8; out[18] = rgb;
+    uint16_t w = (uint16_t)constrain((int)info.spool_empty_g, 0, 65535);
+    out[19] = w >> 8; out[20] = w & 0xFF;
+    strncpy((char*)out + 32, info.vendor.c_str(), 16);
+    return true;
 }
 
 String CrealityCfsParser::uidToHex(const std::vector<uint8_t>& uid) {
@@ -127,11 +142,11 @@ bool CrealityCfsParser::extractString(const std::vector<uint8_t>& data,
 bool CrealityCfsParser::extractColorHex(const std::vector<uint8_t>& data,
                                          size_t offset,
                                          String& result) {
-    if (offset + 3 >= data.size()) {
+    if (offset + 3 > data.size()) {
         return false;
     }
     
-    char hex[7];
+    char hex[8];
     snprintf(hex, sizeof(hex), "#%02X%02X%02X", 
              data[offset], data[offset + 1], data[offset + 2]);
     result = String(hex);

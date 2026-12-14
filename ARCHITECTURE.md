@@ -8,7 +8,7 @@ Die Filament-Wiegeeinheit misst das Gewicht von Filamentspulen und liest NFC-Tag
 
 - **MCU:** ESP32 (DevKit oder S3)
 - **Wägezelle:** 5kg Load Cell mit HX711 ADC
-- **NFC-Reader:** PN532 (I2C) oder RC522 (SPI)
+- **NFC-Reader:** PN532 (I2C)
 - **Optionale Peripherie:** Taster, LED/WS2812B
 
 ## Pin-Belegung
@@ -45,7 +45,7 @@ Die Filament-Wiegeeinheit misst das Gewicht von Filamentspulen und liest NFC-Tag
    - Spule-Erkennung
 
 2. **NfcManager** (`src/NfcManager.{h,cpp}`)
-   - NFC-Hardware-Abstraktion (PN532/RC522)
+   - NFC-Hardware-Abstraktion (`NfcManager`, konkret `Pn532Manager`)
    - Tag-Erkennung (ISO14443A)
    - Authentifizierung
    - Datenblock-Lesen
@@ -129,10 +129,17 @@ SPOOL_DETECTED ─────┘
 
 ## NFC-Datenformat (Creality CFS)
 
-Das genaue Format ist noch zu analysieren. Der Parser unterstützt:
+Das Original-Format ist nicht verifiziert. Der Parser unterstützt:
 - Tag-UID (immer verfügbar)
-- Optionale Datenblöcke mit Filament-Info
+- Eigenes Layout "CFS1" (Sektor 1, Block 4–6), les- und schreibbar, siehe [docs/TAG_FORMAT.md](docs/TAG_FORMAT.md)
 - Fallback: Raw-Hex-Dump für Analyse
+
+## Web-UI / NFC-Client
+
+`Pn532Manager` (Adafruit PN532, I2C) erkennt Tags in `loop()`. Neuer Tag → Sektor 1 lesen →
+`CrealityCfsParser` → `currentSpool` (MQTT-State, Leergewicht). `WebUi` (Arduino `WebServer`, Port 80,
+HTML in `include/web_ui.h`) bietet Lesen/Schreiben/Datenbank/Parser; Schreibzugriffe auf Block 0 und
+Sector-Trailer sind im Treiber gesperrt.
 
 ## Build & Flash
 

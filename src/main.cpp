@@ -7,6 +7,8 @@
 #include "NfcManager.h"
 #include "CrealityCfsParser.h"
 #include "MqttManager.h"
+#include "Pn532Manager.h"
+#include "WebUi.h"
 
 // Globale Objekte
 ScaleManager scaleManager;
@@ -19,8 +21,10 @@ unsigned long lastStateChange = 0;
 unsigned long lastScaleUpdate = 0;
 unsigned long lastNfcUpdate = 0;
 
-// NFC-Manager (später durch konkrete Implementierung ersetzen)
-NfcManager* nfcManager = nullptr;
+Pn532Manager nfc;
+SpoolInfo currentSpool;          // zuletzt gelesene Spule (leer = kein Tag)
+WebUi webUi(scaleManager, nfc, cfsParser, currentSpool);
+String lastTagUid;
 
 // Forward declarations
 void handleMqttCommand(const char* topic, const uint8_t* payload, unsigned int length);
@@ -49,12 +53,10 @@ void setup() {
         return;
     }
     
-    // TODO: NFC-Manager initialisieren (PN532 oder RC522)
-    // nfcManager = new PN532Manager();
-    // if (!nfcManager->begin()) {
-    //     Serial.println("[WARN] NFC-Manager nicht verfügbar");
-    // }
-    
+    if (!nfc.begin()) {
+        Serial.println("[WARN] NFC nicht verfügbar - Waage läuft ohne Tag-Funktionen");
+    }
+
     // WLAN verbinden
     currentState = SystemState::WIFI_CONNECTING;
     if (!mqttManager.connectWiFi(WIFI_SSID, WIFI_PASSWORD)) {
@@ -63,6 +65,11 @@ void setup() {
         return;
     }
     
+    mqttManager.begin(MQTT_SERVER, MQTT_PORT, MQTT_USER, MQTT_PASSWORD);
+    mqttManager.setCommandCallback(handleMqttCommand);
+    webUi.begin();
+    Serial.printf("[WEB] http://%s/\n", WiFi.localIP().toString().c_str());
+
     // MQTT verbinden
     currentState = SystemState::MQTT_CONNECTING;
     if (!mqttManager.connectMQTT()) {
@@ -89,32 +96,39 @@ void loop() {
         publishStateIfChanged();
     }
     
-    // NFC-Updates (non-blocking)
-    if (nfcManager && now - lastNfcUpdate >= NFC_READ_INTERVAL_MS) {
+    // NFC-Updates: neuen Tag erkennen, CFS-Block (Sektor 1) lesen
+    if (nfc.available() && now - lastNfcUpdate >= NFC_READ_INTERVAL_MS) {
         lastNfcUpdate = now;
-        // nfcManager->update();
-        
-        // TODO: Tag-Verarbeitung
-        /*
-        if (nfcManager->tagDetected()) {
-            String uid = nfcManager->getTagUID();
-            auto data = nfcManager->getTagData();
-            
-            SpoolInfo spoolInfo;
-            if (cfsParser.parseTag(uid, data, spoolInfo)) {
-                Serial.println("[NFC] Tag erkannt!");
-                Serial.printf("  UID: %s\n", spoolInfo.tag_uid.c_str());
-                Serial.printf("  Typ: %s\n", spoolInfo.filament_type.c_str());
-                
-                // State-Machine aktualisieren
+        nfc.update();
+        if (nfc.tagDetected()) {
+            String uid = CrealityCfsParser::uidToHex(nfc.getUid());
+            if (uid != lastTagUid) {
+                lastTagUid = uid;
+                std::vector<uint8_t> data(1024, 0);
+                uint8_t sector = CrealityCfsParser::TAG_FIRST_BLOCK / 4;
+                if (nfc.authSector(sector)) {
+                    for (size_t b = 0; b < CrealityCfsParser::TAG_BLOCKS; b++) {
+                        size_t blk = CrealityCfsParser::TAG_FIRST_BLOCK + b;
+                        nfc.readBlock(blk, &data[blk * 16]);
+                    }
+                }
+                cfsParser.parseTag(nfc.getUid(), data, currentSpool);
+                Serial.printf("[NFC] Tag %s: %s\n", uid.c_str(), currentSpool.filament_type.c_str());
+                if (currentSpool.filament_type != "unknown") {
+                    scaleManager.setSpoolEmptyWeight(currentSpool.spool_empty_g);
+                }
                 currentState = SystemState::SPOOL_DETECTED;
+                lastStateChange = now;
             }
+        } else if (lastTagUid.length()) {
+            lastTagUid = "";
+            currentSpool = SpoolInfo();
         }
-        */
     }
-    
+
     // MQTT-Updates
     mqttManager.update();
+    webUi.update();
     
     // Kleine Pause um CPU-Last zu reduzieren
     delay(10);
@@ -173,9 +187,7 @@ void publishStateIfChanged() {
     bool spoolChanged = (currentWeight.spool_present != lastWeightData.spool_present);
     
     if (weightChanged || stableChanged || spoolChanged) {
-        // TODO: SpoolInfo hier einfügen wenn NFC verfügbar
-        SpoolInfo spoolInfo;
-        spoolInfo.filament_type = "unknown";
+        SpoolInfo spoolInfo = currentSpool;
         spoolInfo.spool_empty_g = scaleManager.getSpoolEmptyWeight();
         
         mqttManager.publishState(currentWeight, spoolInfo);

@@ -1,11 +1,14 @@
 # Smart Filament Scale
 
 Ein intelligentes Wägesystem für 3D-Druck-Filament mit NFC-Tag-Erkennung und MQTT-Integration.
+Die Waage ist zugleich NFC-Client: Über die eingebaute Web-Oberfläche lassen sich Spulen-Tags
+lesen, beschreiben und verwalten – ohne separaten PC-Dienst (ersetzt das frühere Repo `cfs-nfc-tools`).
 
 ## Features
 
 - ⚖️ **Präzise Wägung** mit HX711 und 5kg Load Cell
-- 📡 **NFC-Tag-Erkennung** für Creality CFS Filament
+- 📡 **NFC-Tag-Erkennung** (PN532, MIFARE Classic): erkannte Spule setzt automatisch das Leergewicht
+- ✍️ **Tag-Editor im Browser**: Tags lesen, schreiben, Hex-Dump, Parser, Tag-Datenbank (LittleFS)
 - 🌐 **MQTT-Integration** für Smart-Home-Systeme
 - 🏠 **Home Assistant Discovery** (automatisch)
 - 💾 **Persistente Kalibrierung** (NVS)
@@ -19,7 +22,7 @@ Ein intelligentes Wägesystem für 3D-Druck-Filament mit NFC-Tag-Erkennung und M
 - ESP32 DevKit oder ESP32-S3
 - HX711 Wägezellen-ADC
 - 5kg Load Cell (Wägezelle)
-- PN532 NFC-Reader (I2C) oder RC522 (SPI)
+- PN532 NFC-Reader (I2C-Modus)
 - Optional: Taster, LED/WS2812B
 
 ### Verdrahtung
@@ -51,7 +54,7 @@ Ein intelligentes Wägesystem für 3D-Druck-Filament mit NFC-Tag-Erkennung und M
 ### 1. Repository klonen
 
 ```bash
-git clone https://github.com/yourusername/filament-scale.git
+git clone https://github.com/KaramellPraline/filament-scale.git
 cd filament-scale
 ```
 
@@ -85,6 +88,29 @@ pio run -e esp32-s3 -t upload
 # Serial Monitor
 pio device monitor
 ```
+
+## Web-Oberfläche (Tag-Editor)
+
+Nach dem Start ist die Waage unter `http://<IP der Waage>/` erreichbar (IP im Serial-Monitor).
+
+- **Waage:** Netto-/Brutto-Gewicht, Stabilität, erkannter Tag, Tara
+- **Tag lesen:** Tag auflegen → Typ, Farbe, Hersteller, Leergewicht, UID und Hex-Dump; Werte landen im Formular
+- **Tag schreiben:** Formular ausfüllen → auf aufgelegten Tag schreiben (Format: [docs/TAG_FORMAT.md](docs/TAG_FORMAT.md))
+- **Tag-Datenbank:** Einträge speichern/laden/löschen (`/tags.json` im Flash)
+- **Parser:** Hex-Dump einfügen und dekodieren
+
+Die UI hat **keine Authentifizierung** – nur im vertrauenswürdigen Heimnetz betreiben.
+
+### HTTP-API
+
+| Methode | Pfad | Zweck |
+|---|---|---|
+| GET | `/api/status` | Gewicht, Tag-Status, aktuelle Spule |
+| POST | `/api/nfc/read` | Tag komplett lesen (Hex-Dump + Parser) |
+| POST | `/api/nfc/write` | JSON `{filament_type,color_hex,vendor,spool_empty_g}` auf Tag schreiben |
+| POST | `/api/parse` | JSON `{hex}` dekodieren |
+| GET/POST/DELETE | `/api/tags` | Tag-Datenbank (`?uid=` beim Löschen) |
+| POST | `/api/scale/tare` | Tara |
 
 ## Konfiguration
 
@@ -205,8 +231,9 @@ Siehe [ARCHITECTURE.md](ARCHITECTURE.md) für detaillierte Informationen.
 ### NFC wird nicht erkannt
 
 1. I2C-Adresse prüfen (Standard: 0x24)
-2. I2C-Scanner Sketch verwenden
-3. Verkabelung kontrollieren (SDA/SCL nicht vertauscht?)
+2. PN532-DIP-Schalter auf I2C stellen
+3. I2C-Scanner Sketch verwenden
+4. Verkabelung kontrollieren (SDA/SCL nicht vertauscht?)
 
 ### MQTT-Verbindung schlägt fehl
 
@@ -231,8 +258,8 @@ Pull Requests sind willkommen! Für größere Änderungen bitte zuerst ein Issue
 ## Support
 
 Bei Fragen oder Problemen:
-- GitHub Issues: [Repository Issues](https://github.com/yourusername/filament-scale/issues)
-- Diskussionen: [GitHub Discussions](https://github.com/yourusername/filament-scale/discussions)
+- GitHub Issues: [Repository Issues](https://github.com/KaramellPraline/filament-scale/issues)
+- Diskussionen: [GitHub Discussions](https://github.com/KaramellPraline/filament-scale/discussions)
 
 ## Acknowledgments
 

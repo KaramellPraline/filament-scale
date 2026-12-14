@@ -1,5 +1,5 @@
 #include <unity.h>
-#include "../src/CrealityCfsParser.h"
+#include "../../src/CrealityCfsParser.cpp"
 #include <vector>
 
 // Test-Helper
@@ -116,6 +116,24 @@ void test_uid_special_chars() {
     TEST_ASSERT_EQUAL_STRING("00FF0FF0AA55", info.tag_uid.c_str());
 }
 
+// Test: encode -> parse Roundtrip
+void test_encode_parse_roundtrip() {
+    SpoolInfo in;
+    in.filament_type = "PETG"; in.color_hex = "#12AB9F";
+    in.vendor = "Creality"; in.spool_empty_g = 215;
+    uint8_t blocks[48];
+    TEST_ASSERT_TRUE(CrealityCfsParser::encodeTag(in, blocks));
+    std::vector<uint8_t> dump(1024, 0);
+    memcpy(&dump[64], blocks, 48);
+    CrealityCfsParser parser;
+    SpoolInfo out;
+    TEST_ASSERT_TRUE(parser.parseTag({0x04, 0x01}, dump, out));
+    TEST_ASSERT_EQUAL_STRING("PETG", out.filament_type.c_str());
+    TEST_ASSERT_EQUAL_STRING("#12AB9F", out.color_hex.c_str());
+    TEST_ASSERT_EQUAL_STRING("Creality", out.vendor.c_str());
+    TEST_ASSERT_EQUAL_FLOAT(215, out.spool_empty_g);
+}
+
 int main(int argc, char **argv) {
     UNITY_BEGIN();
     
@@ -128,6 +146,7 @@ int main(int argc, char **argv) {
     RUN_TEST(test_extract_color);
     RUN_TEST(test_large_data);
     RUN_TEST(test_uid_special_chars);
+    RUN_TEST(test_encode_parse_roundtrip);
     
     return UNITY_END();
 }
